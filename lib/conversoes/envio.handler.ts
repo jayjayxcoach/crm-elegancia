@@ -51,7 +51,8 @@ import type {
   ResultadoDeEnvio,
 } from "@/lib/plataformas-de-anuncio/types";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { lerAtribuicao } from "./leitura-da-atribuicao";
+import { atribuicaoPeloTelefone } from "@/lib/elegancia/venta-sin-clique";
+import { lerAtribuicao, type LeituraDeAtribuicao } from "./leitura-da-atribuicao";
 import { lerValorDaConversa } from "./valor-da-conversa";
 import { lerVendaPeloCanal } from "./venda-pelo-canal";
 import { ehEventoDeEtapa } from "./regras-google";
@@ -141,13 +142,19 @@ export async function processarConversao(
     return ok("skipped", "ja_enviada");
   }
 
-  const leitura =
+  let leitura: LeituraDeAtribuicao =
     registro?.remote_request_id && ehPlataformaConhecida(registro.platform)
       ? {
           temAtribuicao: true as const,
           atribuicao: { plataforma: registro.platform, cliqueDeOrigem: "", telefone: null },
         }
       : await lerAtribuicao(admin, row.organization_id, lead.contact_id);
+  // Elegancia: la compra sin clic del anuncio sale igual por el teléfono, si la
+  // conexión directa de Meta está activa (ver `lib/elegancia/venta-sin-clique.ts`).
+  if (!leitura.temAtribuicao && leitura.motivo === "sem_atribuicao" && !qualificacao) {
+    const pelotelefone = await atribuicaoPeloTelefone(admin, row.organization_id, lead.contact_id);
+    if (pelotelefone) leitura = { temAtribuicao: true, atribuicao: pelotelefone };
+  }
   if (!leitura.temAtribuicao) return ok("skipped", leitura.motivo);
 
   const { plataforma, cliqueDeOrigem, telefone } = leitura.atribuicao;

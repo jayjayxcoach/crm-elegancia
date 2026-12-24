@@ -16,8 +16,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useActiveOrg, useUser } from "@/hooks/auth/AuthProvider";
 
 import { useAgentInbox } from "@/hooks/ai/useAgentInbox";
+import { useSonsDaCentral } from "@/hooks/notifications/useSonsDaCentral";
 import { useOrganizationTransition } from "../OrganizationTransitionProvider";
 import { UserMenu } from "../UserMenu";
+import { BuscadorGlobal, abrirBuscador } from "./BuscadorGlobal";
 import { useCuentaBandeja } from "./DockElegancia";
 import { MENU, estaActiva } from "./destinos";
 import { Icono } from "./Iconos";
@@ -25,6 +27,10 @@ import { Icono } from "./Iconos";
 /** Avisos (Central de avisos): siempre visible, con punto rojo cuando hay pendientes. */
 function Avisos() {
   const { data } = useAgentInbox("open");
+  // El sonido de la organización al entrar un aviso nuevo (la etapa que avisa =
+  // el cha-ching de la venta, y el pedido de persona). La campana original
+  // (AlertsBell) lo hace; esta barra la reemplaza, así que lo llama ella.
+  useSonsDaCentral(data?.items);
   const n = data?.open_count ?? 0;
   return (
     <Link className="eleg-cb" href="/app/ai/inbox" aria-label={n > 0 ? `Avisos — ${n} abiertos` : "Avisos"}>
@@ -39,7 +45,7 @@ function Marca() {
   const active = useActiveOrg();
   const transition = useOrganizationTransition();
   const [, setPending] = useState(false);
-  const nombre = active?.marca?.nome || "Elegancia de Amor";
+  const nombre = active?.marca?.nome || "CRM";
   const contenido = (
     <>
       <i className="eleg-logo">
@@ -102,6 +108,12 @@ export function TopBarElegancia() {
         ))}
       </nav>
       <div className="eleg-acts">
+        <button type="button" className="eleg-cb eleg-bg-boton" onClick={abrirBuscador} aria-label="Buscar (Ctrl+K)" title="Buscar en todo el CRM (Ctrl+K)">
+          <Icono nombre="search" />
+          <span className="eleg-solo-pc">Buscar</span>
+          <kbd className="eleg-solo-pc">Ctrl K</kbd>
+        </button>
+        <BuscadorGlobal />
         <Link className="eleg-cb eleg-solo-pc" href="/app/inbox?filter=all" aria-label="Bandeja">
           <Icono nombre="inbox" />
         </Link>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
@@ -8,6 +8,7 @@ import { formatDistanceToNowStrict } from "date-fns";
 import { useT } from "@/hooks/i18n/useT";
 import { Check, Robot, Sparkle } from "@/lib/ui/icons";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
+import { nombreDelCanal } from "@/hooks/inbox/useOtrosCanalesDelContacto";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
@@ -20,6 +21,7 @@ import {
   STATUS_ENCERRADOS,
 } from "@/lib/inbox/comando-da-conversa";
 import { cn } from "@/lib/utils";
+import { ChipDeCalor, MenuDeCalor } from "@/components/inbox/CalorDeLaClienta";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
@@ -95,6 +97,8 @@ interface Props {
    * QueryClient set". Quem faz o `POST .../usable-for-rag` é a lista.
    */
   onAlternarExemplo?: (id: string, enabled: boolean) => void;
+  /** Elegancia: otros canales por los que escribe la MISMA clienta (filas agrupadas). */
+  otrosCanales?: string[];
   /**
    * Esta conversa tem uma menção PENDENTE para quem está olhando a lista
    * (#2372). Vem da lista (uma marca só, compartilhada) e não de hook por
@@ -173,6 +177,7 @@ export function ConversationListItem({
   selecionado = false,
   onAlternarSelecao,
   onAlternarExemplo,
+  otrosCanales,
   mencionado = false,
   haySeleccion = false,
 }: Props) {
@@ -283,16 +288,23 @@ export function ConversationListItem({
     ? t("Deixar de usar como exemplo")
     : t("Usar como exemplo para a IA");
 
+  const etapa = conversation.etapa_del_embudo ?? null;
+  // 🔥 Clic derecho → intención de compra a mano (pedido de Jay, 8-dic-2026).
+  const filaRef = useRef<HTMLDivElement>(null);
+  const [menuDeCalor, setMenuDeCalor] = useState<{ x: number; y: number } | null>(null);
+
   const temSelos =
     visibleTags.length > 0 ||
     exemploMarcado ||
     (mostrarAtendente && comando.quem === "humano") ||
-    (mostrarCanal && rotuloCanal != null) ||
+    etapa != null ||
+    (otrosCanales?.length ?? 0) > 0 ||
     Boolean(c?.is_blocked) ||
     Boolean(c?.is_anonymized);
 
   return (
     <div
+      ref={filaRef}
       className={cn(
         "relative flex w-full items-start border-b border-border/70",
         selecionado && "bg-accent-soft",
@@ -360,6 +372,14 @@ export function ConversationListItem({
           largo.current.t = null;
         }}
         onContextMenu={(e) => {
+          if (etapa?.lead_id) {
+            e.preventDefault();
+            // Un toque largo en el celular también dispara contextmenu: ahí manda la selección.
+            if (largo.current.disparo) return;
+            const caja = filaRef.current?.getBoundingClientRect();
+            setMenuDeCalor({ x: e.clientX - (caja?.left ?? 0), y: e.clientY - (caja?.top ?? 0) });
+            return;
+          }
           if (onAlternarSelecao) e.preventDefault();
         }}
         onClick={() => {
@@ -394,7 +414,10 @@ export function ConversationListItem({
       {isSelected && (
         <span className="absolute inset-y-0 left-0 w-0.5 bg-accent" aria-hidden />
       )}
-      <div className="relative shrink-0">
+      <div
+        className="relative shrink-0"
+        title={mostrarCanal && rotuloCanal ? `${t("Entrou por")} ${rotuloCanal}` : undefined}
+      >
         <Avatar className="h-10 w-10">
           {/* Só monta a <img> quando existe arquivo: sem isso o browser pediria
               a rota para TODO contato da lista e levaria 404 em cada um sem
@@ -517,6 +540,32 @@ export function ConversationListItem({
 
         {temSelos && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {/* Elegancia: en lugar del número de la empresa (el mismo en todas
+                las filas), la ETAPA DEL EMBUDO de la clienta con su color. El
+                canal sigue en el logo sobre la foto (y su nombre al pasar el
+                mouse). */}
+            {etapa && (
+              <span
+                data-testid="etapa-del-embudo"
+                className="inline-flex h-4 min-w-0 max-w-[10rem] items-center gap-1 rounded-full border px-1.5 text-[10px] font-medium text-text"
+                style={{ background: `${etapa.color}29`, borderColor: `${etapa.color}66` }}
+                title={`Etapa del embudo: ${etapa.nombre}`}
+              >
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: etapa.color }} aria-hidden />
+                <span className="truncate">{etapa.nombre}</span>
+              </span>
+            )}
+            {otrosCanales && otrosCanales.length > 0 && (
+              <span
+                data-testid="otros-canales"
+                className="inline-flex h-4 shrink-0 items-center rounded-full border border-border px-1.5 text-[10px] font-medium text-text-muted"
+                title="La misma clienta también escribe por estos canales: dentro del chat se ven juntos"
+              >
+                + {otrosCanales.map(nombreDelCanal).join(", ")}
+              </span>
+            )}
+            {/* 🔥 Calor 1-3 «Caliente» (reemplaza al «🔥 Lista», pedido de Jay 8-dic-2026). */}
+            <ChipDeCalor calor={etapa?.calor} aMano={etapa?.calor_a_mano} />
             {/* O SELO DO EXEMPLO vem ANTES das etiquetas de propósito: a faixa
                 mostra no máximo 2 etiquetas e as que sobram viram "+N". Um
                 estado que decide se a conversa entra na base de conhecimento
@@ -539,20 +588,6 @@ export function ConversationListItem({
             )}
             {mostrarAtendente && comando.quem === "humano" && (
               <OwnerBadge ownerKind="user" ownerName={comando.nome ?? t("Atendente")} compacto />
-            )}
-            {/* #2383: `min-w-0` + `max-w` + `truncate` — o mesmo tratamento do
-                badge do cabeçalho. Uma linha de badges é `flex-wrap`, então um
-                nome de canal comprido ESTOURARIA a faixa para fora da coluna da
-                lista (critério de aceite: layout utilizável com nomes maiores).
-                O `title` devolve o texto inteiro para quem passa o mouse. */}
-            {mostrarCanal && rotuloCanal && (
-              <Badge
-                variant="outline"
-                className="h-4 min-w-0 max-w-[9rem] gap-1 truncate px-1.5 text-[10px] font-normal text-text-muted"
-                title={`${t("Entrou por")} ${rotuloCanal}`}
-              >
-                <span className="truncate">{rotuloCanal}</span>
-              </Badge>
             )}
             {c?.is_blocked && (
               <Badge variant="destructive" className="h-4 px-1.5 text-[10px]">
@@ -603,6 +638,14 @@ export function ConversationListItem({
         >
           <Sparkle size={14} weight={exemploMarcado ? "fill" : "regular"} aria-hidden />
         </button>
+      )}
+      {etapa?.lead_id && menuDeCalor && (
+        <MenuDeCalor
+          leadId={etapa.lead_id}
+          tags={etapa.lead_tags ?? []}
+          posicion={menuDeCalor}
+          onCerrar={() => setMenuDeCalor(null)}
+        />
       )}
     </div>
   );

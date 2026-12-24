@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { inboxSupported, socialMessageId } from "./catalog";
+import { corpoComAnexos, lerAnexosSociais } from "./compartido";
 import type { ZernioInboundMessage } from "../zernio/webhook";
 
 const text = z.string().min(1);
@@ -23,7 +24,9 @@ const schema = z.object({
     sender: z
       .object({ id: text, name: z.string().nullish(), username: z.string().nullish() })
       .nullish(),
-    attachments: z.array(z.object({ type: text, url: z.url() })).default([]),
+    // Lidos à parte (`./compartido.ts`): um anexo de forma estranha — post ou
+    // reel compartilhado sem `url` — derrubava a mensagem inteira aqui.
+    attachments: z.unknown().optional(),
   }),
   conversation: z
     .object({
@@ -52,6 +55,8 @@ export function parseSocialMessage(
   )
     return null;
   const outbound = p.message.direction === "outgoing";
+  const texto = p.message.text ?? null;
+  const anexos = lerAnexosSociais(p.message.attachments, platform, texto);
   // Event and direction must agree; an outgoing echo must never dispatch the AI.
   if (p.event === "message.received" && outbound) return null;
   if (p.event !== "message.received" && !outbound) return null;
@@ -70,9 +75,9 @@ export function parseSocialMessage(
     direction: outbound ? "outbound" : "inbound",
     kind: status && status !== "sent" ? "status" : "message",
     status,
-    text: p.message.text ?? null,
+    text: corpoComAnexos(texto, anexos.linhas),
     sentAt: p.message.sentAt ?? null,
-    attachments: p.message.attachments,
+    attachments: anexos.attachments,
     referral: null,
     identity: {
       phone: null,

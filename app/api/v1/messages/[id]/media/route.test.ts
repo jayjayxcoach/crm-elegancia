@@ -80,6 +80,8 @@ type Linha = {
   metadata: Record<string, unknown> | null;
   channel_session_id: string | null;
   sent_at?: string | null;
+  direction?: string | null;
+  sent_via?: string | null;
 };
 
 /** O que foi pedido ao Storage — o único lugar onde o nome pode virar download. */
@@ -276,6 +278,40 @@ describe("janela do worker (bytes ainda no canal)", () => {
     const res = await GET(new NextRequest(url()), PARAMS);
 
     expect(res.headers.get("content-disposition")).toBeNull();
+  });
+});
+
+describe("mídia enviada pelo CRM por link público (sem cópia no Storage)", () => {
+  const FOTO = "https://eleganciadeamor.com/catalogo/confirmaciones/formulario.jpg";
+  const adapter = vi.fn();
+
+  beforeEach(() => {
+    adapter.mockReset();
+    vi.mocked(getAdapter).mockReturnValue({ fetchInboundMedia: adapter } as never);
+  });
+
+  it("[DISCRIMINA] 302 para o link público, sem pedir bytes ao canal", async () => {
+    MENSAGENS = [
+      linha({ media_storage_path: null, media_url: FOTO, media_mime: "image/jpeg", direction: "outbound", sent_via: "system" }),
+    ];
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(FOTO);
+    expect(adapter).not.toHaveBeenCalled();
+  });
+
+  it("recebida continua pelo canal (o media_url dela não é público)", async () => {
+    adapter.mockResolvedValue({ buffer: Buffer.from("b"), mime: "image/jpeg" });
+    MENSAGENS = [
+      linha({ media_storage_path: null, media_url: FOTO, media_mime: "image/jpeg", direction: "inbound", sent_via: "external_device" }),
+    ];
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.status).toBe(200);
+    expect(adapter).toHaveBeenCalledOnce();
   });
 });
 

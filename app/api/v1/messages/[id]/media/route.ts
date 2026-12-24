@@ -40,6 +40,7 @@ import {
 } from "@/lib/channels";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nomeParaBaixar } from "@/lib/messaging/media/nome-para-baixar";
+import { linkPublicoDaMidiaEnviada } from "@/lib/messaging/media/link-publico-da-midia";
 import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 import { createClient } from "@/lib/supabase/server";
 
@@ -167,7 +168,7 @@ async function responder(
   // resolveAuthDual). Filtro explícito de organization_id por doutrina.
   const { data: msg, error } = await db
     .from("messages")
-    .select("id, media_url, media_mime, media_size_bytes, media_storage_path, metadata, channel_session_id, sent_at")
+    .select("id, media_url, media_mime, media_size_bytes, media_storage_path, metadata, channel_session_id, sent_at, direction, sent_via")
     .eq("id", messageId)
     .eq("organization_id", organizationId)
     .maybeSingle();
@@ -253,6 +254,18 @@ async function responder(
         erro: signErr.message,
       });
     }
+  }
+
+  // Mídia que o PRÓPRIO CRM mandou por link público (foto do catálogo, PDF,
+  // vídeo): não há cópia nem bytes no canal. O navegador busca o link — o
+  // servidor não toca o endereço (ver `link-publico-da-midia.ts`).
+  const linkPublico = linkPublicoDaMidiaEnviada(
+    msg as typeof msg & { direction?: string | null; sent_via?: string | null },
+  );
+  if (linkPublico && !paraTocar) {
+    const response = comIdDaRequisicao(NextResponse.redirect(linkPublico, 302), requestId);
+    response.headers.set("X-Request-Id", requestId);
+    return response;
   }
 
   // ── Fallback: o worker ainda não persistiu ──────────────────────────────────
