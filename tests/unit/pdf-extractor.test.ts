@@ -262,3 +262,24 @@ describe("extractPdfText — estratégia `processo-a-parte`", () => {
     },
   );
 });
+
+describe("PDF sem letra selecionável", () => {
+  it("as duas estratégias dizem `sem_texto` — é o que libera a leitura como foto", async () => {
+    const { extractPdfText } = await import("@/lib/ai/rag/extractors/pdf");
+    for (const estrategia of ["em-processo", "processo-a-parte"] as const) {
+      await expect(extractPdfText(fixture("sample-sem-texto.pdf"), { estrategia })).rejects.toMatchObject({ motivo: "sem_texto" });
+    }
+  });
+
+  it("renderPdfFirstPage devolve um PNG da página", async () => {
+    const { renderPdfFirstPage } = await import("@/lib/ai/rag/extractors/pdf");
+    const png = await renderPdfFirstPage(fixture("sample-text.pdf"));
+    expect(png.subarray(1, 4).toString("latin1")).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBeGreaterThan(100);
+  });
+
+  it("arquivo corrompido falha com PdfExtractError, sem PNG", async () => {
+    const { renderPdfFirstPage } = await import("@/lib/ai/rag/extractors/pdf");
+    await expect(renderPdfFirstPage(fixture("sample-corrompido.pdf"))).rejects.toMatchObject({ name: "PdfExtractError" });
+  });
+});

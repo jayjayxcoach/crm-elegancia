@@ -263,6 +263,25 @@ try {
 }
 `;
 
+/** Mesmo protocolo; responde `{ ok: true, png }` (base64). Lado maior em até 1600 px. */
+const SCRIPT_QUE_DESENHA = `
+import { readFileSync } from "node:fs";
+const responder = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+try {
+  const pdfjs = await import(process.argv[1]);
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(readFileSync(0)) }).promise;
+  const pagina = await doc.getPage(1);
+  const natural = pagina.getViewport({ scale: 1 });
+  const scale = Math.min(2, 1600 / Math.max(natural.width, natural.height));
+  const viewport = pagina.getViewport({ scale });
+  const { canvas, context } = doc.canvasFactory.create(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  await pagina.render({ canvas, canvasContext: context, viewport, background: "#ffffff" }).promise;
+  responder({ ok: true, png: canvas.toBuffer("image/png").toString("base64") });
+} catch (e) {
+  responder({ ok: false, erro: String((e && e.message) || e) });
+}
+`;
+
 function urlDoPdfjs(): string {
   // `require.resolve` a partir DESTE arquivo: sob o tsx o worker é CJS e
   // `__filename` existe; o filho recebe a URL pronta e não resolve nada.
@@ -272,6 +291,7 @@ function urlDoPdfjs(): string {
 interface RespostaDoFilho {
   ok: boolean;
   texto?: string;
+  png?: string;
   erro?: string;
 }
 
@@ -286,6 +306,18 @@ async function extrairEmProcessoAParte(
   buffer: Buffer,
   opcoes: OpcoesDeExtracao,
 ): Promise<string> {
+  const texto = (await rodarFilho(SCRIPT_DO_FILHO, buffer, opcoes)).texto ?? "";
+  if (texto.length === 0) {
+    throw new PdfExtractError("pdfjs-dist extracted no text (possibly image-only PDF)", undefined, "sem_texto");
+  }
+  return texto;
+}
+
+async function rodarFilho(
+  script: string,
+  buffer: Buffer,
+  opcoes: OpcoesDeExtracao,
+): Promise<RespostaDoFilho> {
   const heapMb = opcoes.heapMb ?? HEAP_DO_FILHO_MB;
   const timeoutMs = opcoes.timeoutMs ?? TEMPO_MAXIMO_MS;
 
@@ -304,7 +336,7 @@ async function extrairEmProcessoAParte(
   const saida = await new Promise<SaidaDoFilho>((resolve, reject) => {
     const filho = spawn(
       process.execPath,
-      [`--max-old-space-size=${heapMb}`, "--input-type=module", "--eval", SCRIPT_DO_FILHO, url],
+      [`--max-old-space-size=${heapMb}`, "--input-type=module", "--eval", script, url],
       { env, stdio: ["pipe", "pipe", "pipe"] },
     );
     let stdout = "";
@@ -361,9 +393,23 @@ async function extrairEmProcessoAParte(
   }
   if (!resposta.ok) throw traduzirErro(new Error(resposta.erro ?? "erro desconhecido"));
 
-  const texto = resposta.texto ?? "";
-  if (texto.length === 0) {
-    throw new PdfExtractError("pdfjs-dist extracted no text (possibly image-only PDF)");
-  }
-  return texto;
+  return resposta;
+}
+
+/**
+ * A primeira página como PNG, para o PDF que abre mas não tem letra selecionável
+ * (`motivo: "sem_texto"`): o comprovante da PayPhone baixado do celular é assim.
+ * Quem chama entrega o PNG à mesma leitura que já descreve foto.
+ *
+ * SEMPRE em processo à parte: além do custo do `tsx` (topo do arquivo), aqui há
+ * um canvas nativo — um PDF patológico tem de matar o filho, não o worker. O
+ * canvas é o `canvasFactory` do próprio pdfjs, que em Node usa `@napi-rs/canvas`.
+ */
+export async function renderPdfFirstPage(
+  buffer: Buffer,
+  opcoes: Omit<OpcoesDeExtracao, "estrategia"> = {},
+): Promise<Buffer> {
+  const resposta = await rodarFilho(SCRIPT_QUE_DESENHA, buffer, opcoes);
+  if (!resposta.png) throw new PdfExtractError("não consegui desenhar a primeira página do PDF");
+  return Buffer.from(resposta.png, "base64");
 }

@@ -7,7 +7,7 @@
 import { generateText } from "ai";
 import type pg from "pg";
 
-import { extractPdfText } from "@/lib/ai/rag/extractors/pdf";
+import { extractPdfText, renderPdfFirstPage } from "@/lib/ai/rag/extractors/pdf";
 import { provedorDaChamada } from "@/lib/ai/log-invocation";
 import { visaoEmVigor } from "@/lib/ai/pontos/capacidade-em-vigor";
 import { PONTO_TRANSCRICAO_DE_AUDIO, PONTO_VISAO_DE_IMAGEM } from "@/lib/ai/pontos/registro";
@@ -1024,6 +1024,7 @@ function buildDeriveDeps(
     transcriber,
     describeImage,
     extractPdf: extractPdfText,
+    renderPdf: (pdf) => renderPdfFirstPage(pdf),
     // Onda 3.1: vídeo → ffmpeg (áudio+frames) reusando transcrição e visão da org.
     deriveVideo: (buffer) => deriveVideoText(buffer, { transcriber, describeImage }),
   };

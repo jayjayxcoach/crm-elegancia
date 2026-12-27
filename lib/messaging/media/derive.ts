@@ -11,6 +11,8 @@ export interface DeriveDeps {
   transcriber: TranscriptionProvider;
   describeImage(buffer: Buffer, mime: string): Promise<string>;
   extractPdf(buffer: Buffer): Promise<string>;
+  /** Primeira página do PDF em PNG. Ausente = PDF sem letra selecionável segue falhando. */
+  renderPdf?: (buffer: Buffer) => Promise<Buffer>;
   /** Onda 3.1: derivação de vídeo (ffmpeg → áudio+frames). Ausente = vídeo não derivado. */
   deriveVideo?: (buffer: Buffer, mime: string) => Promise<string>;
 }
@@ -26,7 +28,14 @@ export async function deriveMediaText(
   if (kind === "audio") {
     text = await deps.transcriber.transcribe(buffer, mime);
   } else if (kind === "document" && base === "application/pdf") {
-    text = await deps.extractPdf(buffer);
+    try {
+      text = await deps.extractPdf(buffer);
+    } catch (err) {
+      // PDF que é só imagem (comprovante baixado do celular, papel escaneado):
+      // é conteúdo, não defeito. Lê-se a primeira página como se lê uma foto.
+      if (!deps.renderPdf || (err as { motivo?: unknown } | null)?.motivo !== "sem_texto") throw err;
+      text = await deps.describeImage(await deps.renderPdf(buffer), "image/png");
+    }
   } else if (kind === "image") {
     text = await deps.describeImage(buffer, mime);
   } else if (kind === "video" && deps.deriveVideo) {

@@ -41,4 +41,25 @@ describe("deriveMediaText", () => {
     }));
     expect(out.length).toBe(8000);
   });
+
+  // Comprovante da PayPhone baixado do celular: PDF que abre e não tem letra
+  // selecionável. Virava `failed` e o pagamento não entrava no Financeiro.
+  const semTexto = () => Object.assign(new Error("sem texto"), { motivo: "sem_texto" });
+  it("pdf sem letra selecionável → a primeira página é lida como foto", async () => {
+    const describeImage = vi.fn(async () => "comprovante aprovado de USD 49,00");
+    const png = Buffer.from("png");
+    const d = deps({ extractPdf: vi.fn(async () => Promise.reject(semTexto())), renderPdf: vi.fn(async () => png), describeImage });
+    expect(await deriveMediaText("document", Buffer.from([1]), "application/pdf", d)).toBe("comprovante aprovado de USD 49,00");
+    expect(describeImage).toHaveBeenCalledWith(png, "image/png");
+  });
+  it("pdf que falhou por OUTRO motivo não vira foto", async () => {
+    const renderPdf = vi.fn(async () => Buffer.from("png"));
+    const d = deps({ extractPdf: vi.fn(async () => Promise.reject(Object.assign(new Error("corrompido"), { motivo: "falha" }))), renderPdf });
+    await expect(deriveMediaText("document", Buffer.from([1]), "application/pdf", d)).rejects.toThrow("corrompido");
+    expect(renderPdf).not.toHaveBeenCalled();
+  });
+  it("sem quem desenhe a página, o erro original segue", async () => {
+    const d = deps({ extractPdf: vi.fn(async () => Promise.reject(semTexto())) });
+    await expect(deriveMediaText("document", Buffer.from([1]), "application/pdf", d)).rejects.toThrow("sem texto");
+  });
 });
