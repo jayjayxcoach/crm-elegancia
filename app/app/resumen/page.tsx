@@ -211,7 +211,20 @@ export default async function ResumenPage() {
   const fbDiario = verDinero ? await gastoDiarioDeFacebook(admin, org.orgId, desde, hoyIso) : null;
   const caja = totales(cobrosMes);
   const vendido = caja.bruto;
-  // Aquí SOLO va Facebook (Jay, 28-dic-2026): la IA y las comisiones se ven en Finanzas. Con el
+  // Lo que se quedó cada plataforma (PayPhone, Whop), con la comisión guardada en cada pago: es el
+  // mismo neto de Finanzas › Ventas. Va como cifra aparte, sin tocar «vendido» ni «queda».
+  const comisiones = (
+    [
+      ["PayPhone", "payphone"],
+      ["Whop", "whop"],
+    ] as const
+  )
+    .map(([nombre, metodo]) => ({
+      nombre,
+      cents: totales(cobrosMes.filter((c) => c.metodo === metodo)).comision,
+    }))
+    .filter((c) => c.cents > 0);
+  // De gastos SOLO va Facebook (Jay, 28-dic-2026): la IA se ve en Finanzas. Con el
   // IVA que el banco suma en la tarjeta; el ISD no va, porque se recupera (ver gastos-rubros).
   const fb = facebookDelRango(fbDiario ?? {}, rangoMes);
   const queda = vendido - fb.total;
@@ -238,12 +251,23 @@ export default async function ResumenPage() {
                   nota={MESES_LARGOS[Number(rangoMes.desde.slice(5, 7)) - 1]}
                   enlace="/app/finanzas"
                 />
-                <div className="flex flex-wrap items-start gap-[clamp(18px,3vw,40px)]">
+                <div className="eleg-cifras flex flex-wrap items-start gap-x-[clamp(18px,2.2vw,32px)] gap-y-5">
                   <div>
                     <div className="eleg-big">{dinero(vendido)}</div>
                     <div className="mt-1.5 text-[13px] text-text-muted">
                       vendido · {caja.ventas} {caja.ventas === 1 ? "pago" : "pagos"}
                     </div>
+                  </div>
+                  <div>
+                    <div className="eleg-big">{dinero(caja.neto, "USD", 2)}</div>
+                    <div className="mt-1.5 text-[13px] text-text-muted">vendido menos comisión</div>
+                    {comisiones.length > 0 && (
+                      <div className="mt-0.5 text-[13px] text-text-muted">
+                        {comisiones
+                          .map((c) => `${c.nombre} −${dinero(c.cents, "USD", 2)}`)
+                          .join(" · ")}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <div className="eleg-big eleg-malo">

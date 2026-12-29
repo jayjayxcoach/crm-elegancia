@@ -134,6 +134,8 @@
 
 /* ── Resumen del prototipo: números, gráfica, dona y tarjetas ── */
 .eleg-big { font-size: clamp(32px, 3vw, 46px); font-weight: 600; letter-spacing: -.03em; line-height: 1; color: var(--eleg-text); }
+/* Cuatro cifras en una fila (Resumen): un poco más chicas para que quepan juntas. */
+.eleg-cifras .eleg-big { font-size: clamp(28px, 2.3vw, 36px); }
 .eleg-malo { color: #b8401f; }
 .eleg-bueno { color: #3c7a14; }
 [data-theme="dark"] .eleg-malo { color: #ff8a8a; }
