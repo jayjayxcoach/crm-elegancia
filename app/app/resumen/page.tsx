@@ -238,7 +238,7 @@ export default async function ResumenPage() {
                   nota={MESES_LARGOS[Number(rangoMes.desde.slice(5, 7)) - 1]}
                   enlace="/app/finanzas"
                 />
-                <div className="flex flex-wrap items-end gap-[clamp(18px,3vw,40px)]">
+                <div className="flex flex-wrap items-start gap-[clamp(18px,3vw,40px)]">
                   <div>
                     <div className="eleg-big">{dinero(vendido)}</div>
                     <div className="mt-1.5 text-[13px] text-text-muted">
