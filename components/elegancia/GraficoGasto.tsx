@@ -2,7 +2,7 @@
 
 /**
  * Lo que entra y lo que sale por día (últimas 6 semanas).
- * La curva es el gasto en Facebook; los días con venta llevan un punto verde.
+ * La curva es el gasto en Facebook con IVA; los días con venta llevan un punto verde.
  * Al pasar el cursor: el día con "Ganado +$" (ventas) y "Gastado −$" (Facebook).
  */
 import { useRef, useState } from "react";
@@ -77,7 +77,7 @@ export function GraficoGasto({ dias }: { dias: Array<[string, number, number]> }
     <>
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-[13px] text-text-muted">
         <span className="inline-flex items-center gap-2">
-          <span className="eleg-ley" /> Gastado en Facebook
+          <span className="eleg-ley" /> Gastado en Facebook (con IVA)
         </span>
         <span className="inline-flex items-center gap-2">
           <span className="eleg-ley eleg-ley-ganado" /> Ganado (ventas)

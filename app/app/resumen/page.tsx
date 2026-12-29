@@ -17,8 +17,9 @@ import {
   gastoDiarioDeFacebook,
   sumaPorMoneda,
 } from "@/lib/elegancia/datos";
-import { balance, cobrosDelRango, leerCobros, leerGastos } from "@/lib/elegancia/cobros-servidor";
-import { cuenta, diaLocal, leerRango, mesesDelRango } from "@/lib/elegancia/finanzas";
+import { cobrosDelRango, leerCobros } from "@/lib/elegancia/cobros-servidor";
+import { cuenta, diaLocal, leerRango, totales } from "@/lib/elegancia/finanzas";
+import { facebookDelRango, ivaDe } from "@/lib/elegancia/gastos-rubros";
 import { COOKIE_RESUMEN, leerDisposicion } from "@/lib/elegancia/resumen-orden";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -207,17 +208,13 @@ export default async function ResumenPage() {
   const rangoMes = leerRango({});
   const { cobros } = verDinero ? await leerCobros(supabase, org.orgId) : { cobros: [] };
   const cobrosMes = cobrosDelRango(cobros, rangoMes);
-  const [fbDiario, gastosMes] = verDinero
-    ? await Promise.all([
-        gastoDiarioDeFacebook(admin, org.orgId, desde, hoyIso),
-        leerGastos(admin, org.orgId, rangoMes, mesesDelRango(rangoMes)),
-      ])
-    : [null, { meta: 0, iaTotal: 0 }];
-  const caja = balance(cobrosMes, gastosMes);
+  const fbDiario = verDinero ? await gastoDiarioDeFacebook(admin, org.orgId, desde, hoyIso) : null;
+  const caja = totales(cobrosMes);
   const vendido = caja.bruto;
-  const fbMes = gastosMes.meta;
-  const iaMes = gastosMes.iaTotal;
-  const queda = caja.queda;
+  // Aquí SOLO va Facebook (Jay, 28-dic-2026): la IA y las comisiones se ven en Finanzas. Con el
+  // IVA que el banco suma en la tarjeta; el ISD no va, porque se recupera (ver gastos-rubros).
+  const fb = facebookDelRango(fbDiario ?? {}, rangoMes);
+  const queda = vendido - fb.total;
   // Lo que entró por día (hora de Ecuador), para la etiqueta "Ganado" de la gráfica.
   const ventasPorDia: Record<string, number> = {};
   for (const c of cobros) {
@@ -249,17 +246,21 @@ export default async function ResumenPage() {
                     </div>
                   </div>
                   <div>
-                    <div className="eleg-big eleg-malo">−{dinero(caja.sale, "USD", 2)}</div>
-                    <div className="mt-1.5 text-[13px] text-text-muted">
-                      Facebook {fbDiario === null ? "—" : dinero(fbMes, "USD", 2)} · IA{" "}
-                      {dinero(iaMes, "USD", 2)} · comisiones {dinero(caja.comision, "USD", 2)}
+                    <div className="eleg-big eleg-malo">
+                      {fbDiario === null ? "—" : `−${dinero(fb.total, "USD", 2)}`}
                     </div>
+                    <div className="mt-1.5 text-[13px] text-text-muted">gasto en Facebook</div>
+                    {fbDiario !== null && (
+                      <div className="mt-0.5 text-[13px] text-text-muted">
+                        anuncios {dinero(fb.valor, "USD", 2)} + IVA 15 % {dinero(fb.iva, "USD", 2)}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <div className={`eleg-big ${queda >= 0 ? "eleg-bueno" : "eleg-malo"}`}>
                       {dinero(queda, "USD", 2)}
                     </div>
-                    <div className="mt-1.5 text-[13px] text-text-muted">queda</div>
+                    <div className="mt-1.5 text-[13px] text-text-muted">queda después de Facebook</div>
                   </div>
                 </div>
                 {fbDiario === null ? (
@@ -276,7 +277,8 @@ export default async function ResumenPage() {
                       const k = new Date(new Date(`${desde}T12:00:00Z`).getTime() + i * 864e5)
                         .toISOString()
                         .slice(0, 10);
-                      return [k, (fbDiario[k] ?? 0) / 100, (ventasPorDia[k] ?? 0) / 100] as [
+                      const gasto = fbDiario[k] ?? 0;
+                      return [k, (gasto + ivaDe(gasto, true)) / 100, (ventasPorDia[k] ?? 0) / 100] as [
                         string,
                         number,
                         number,

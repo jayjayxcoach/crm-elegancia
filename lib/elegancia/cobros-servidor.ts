@@ -11,7 +11,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { eventoDe, gastoDeIa, gastoDiarioDeFacebook } from "@/lib/elegancia/datos";
-import { diasDelRango, esMetodo, limitesUtc, totales, type Cobro, type Rango } from "@/lib/elegancia/finanzas";
+import { diasDelRango, esMetodo, limitesUtc, type Cobro, type Rango } from "@/lib/elegancia/finanzas";
+import { paisDelTelefono } from "@/lib/elegancia/pais-del-telefono";
 
 interface FilaCobro {
   id: string;
@@ -28,7 +29,7 @@ interface FilaCobro {
   nota: string | null;
   estado: Cobro["estado"];
   motivo: string | null;
-  contacts: { name: string | null } | null;
+  contacts: { name: string | null; phone_number: string | null } | null;
   elegancia_cobro_ventas: Array<{
     lead_id: string;
     usd_cents: number;
@@ -42,7 +43,7 @@ export async function leerCobros(supabase: SupabaseClient, orgId: string): Promi
   const { data, error } = await supabase
     .from("elegancia_cobros")
     .select(
-      "id, contact_id, comprobante_mensaje_id, pagado_at, metodo, monto_cents, moneda, usd_cents, comision_cents, pais, comprobante, nota, estado, motivo, contacts(name), elegancia_cobro_ventas(lead_id, usd_cents, es_adicional, crm_leads(title, tags))",
+      "id, contact_id, comprobante_mensaje_id, pagado_at, metodo, monto_cents, moneda, usd_cents, comision_cents, pais, comprobante, nota, estado, motivo, contacts(name, phone_number), elegancia_cobro_ventas(lead_id, usd_cents, es_adicional, crm_leads(title, tags))",
     )
     .eq("organization_id", orgId)
     .order("pagado_at", { ascending: false })
@@ -50,6 +51,8 @@ export async function leerCobros(supabase: SupabaseClient, orgId: string): Promi
   const cobros = ((data ?? []) as unknown as FilaCobro[]).map(({ contacts, comprobante_mensaje_id, elegancia_cobro_ventas, ...f }) => ({
     ...f,
     clienta: contacts?.name ?? null,
+    // Los pagos con tarjeta entran sin país: se saca del prefijo del teléfono.
+    pais: f.pais ?? paisDelTelefono(contacts?.phone_number)?.nombre ?? null,
     captura_id: comprobante_mensaje_id,
     metodo: esMetodo(f.metodo) ? f.metodo : "sin_dato",
     monto_cents: Number(f.monto_cents),
@@ -86,13 +89,6 @@ export async function leerGastos(admin: SupabaseClient, orgId: string, rango: Ra
   const meta = [...metaPorMes.values()].reduce((a, b) => a + b, 0);
   const iaTotal = ia.reduce((a, m) => a + m.centavos, 0);
   return { porDia, conectado: porDia !== null, metaPorMes, meta, ia, iaTotal, dias };
-}
-
-/** Lo que entra y lo que sale en el rango: el MISMO número en Finanzas y en el Resumen. */
-export function balance(enRango: Cobro[], gastos: { meta: number; iaTotal: number }) {
-  const t = totales(enRango);
-  const sale = gastos.meta + gastos.iaTotal + t.comision;
-  return { ...t, gastos: gastos.meta + gastos.iaTotal, sale, queda: t.bruto - sale };
 }
 
 /**

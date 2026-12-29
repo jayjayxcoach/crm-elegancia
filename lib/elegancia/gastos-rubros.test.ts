@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filasDeGastos, sumar, type RubroDeGasto } from "./gastos-rubros";
+import { facebookDelRango, filasDeGastos, sumar, type RubroDeGasto } from "./gastos-rubros";
 
 function rubro(p: Partial<RubroDeGasto>): RubroDeGasto {
   return { id: "r", nombre: "Rubro", tipo: "fijo", valor_mensual_cents: 0, graba_iva: true, tope_mensual_cents: null, fuente: null, nota: null, orden: 0, ...p };
@@ -32,5 +32,16 @@ describe("finanzas · rubros de gasto", () => {
     );
     expect(fs.map((f) => f.valor)).toEqual([0, 690]);
     expect(sumar(fs)).toEqual({ valor: 690, iva: 0, total: 690 });
+  });
+});
+
+describe("resumen · gasto de Facebook", () => {
+  it("suma solo los días del mes y agrega el IVA del 15 %", () => {
+    const porDia = { "2026-11-30": 999, "2026-12-01": 10000, "2026-12-31": 11115, "2027-01-01": 500 };
+    expect(facebookDelRango(porDia, { desde: "2026-12", hasta: "2026-12" })).toEqual({ valor: 21115, iva: 3167, total: 24282 });
+  });
+
+  it("sin gasto da cero", () => {
+    expect(facebookDelRango({}, { desde: "2026-12", hasta: "2026-12" })).toEqual({ valor: 0, iva: 0, total: 0 });
   });
 });
