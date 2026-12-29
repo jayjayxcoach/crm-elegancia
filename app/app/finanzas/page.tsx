@@ -7,13 +7,14 @@ import { TablaDeGastos } from "@/components/elegancia/finanzas/TablaDeGastos";
 import { Kpi, usd, Ventas, type ParamsDeFinanzas, type VistaDeVentas } from "@/components/elegancia/finanzas/Ventas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
-import { dinero, gastoDiarioDeFacebook, nombreDelMes } from "@/lib/elegancia/datos";
+import { dinero, eventoDe, gastoDiarioDeFacebook, nombreDelMes } from "@/lib/elegancia/datos";
 import {
   crecimiento,
   cuenta,
   diaLocal,
   esMetodo,
   fechaCorta,
+  leerFiltroDeVentas,
   leerRango,
   limitesUtc,
   mesesDelRango,
@@ -25,11 +26,13 @@ import {
   totales,
   type Atajo,
   type Cobro,
+  type FiltroDeVentas,
   type Metodo,
   type Rango,
 } from "@/lib/elegancia/finanzas";
 import { cobrosDelRango, enlacesDeCapturas, enlacesDeRetiros, leerCobros, leerGastos } from "@/lib/elegancia/cobros-servidor";
 import { filasDeGastos, type RubroDeGasto } from "@/lib/elegancia/gastos-rubros";
+import { paisDelTelefono } from "@/lib/elegancia/pais-del-telefono";
 import type { Retiro } from "@/lib/elegancia/retiros";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -69,6 +72,8 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
   const vista: VistaDeVentas =
     sp.vista === "retirado" ? "retirado" : sp.vista === "clientas" || (!sp.vista && filtroMetodo) ? "clientas" : "resumen";
 
+  const filtroVentas = leerFiltroDeVentas(sp);
+
   const supabase = await createClient();
   const admin = createAdminClient();
 
@@ -79,7 +84,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
   // Ventas en Pagado a las que les falta dinero: sin ninguna captura (no suman) o con saldo pendiente.
   const { data: ganadas } = await supabase
     .from("crm_leads")
-    .select("id, title, value_cents, closed_at, elegancia_cobro_ventas(usd_cents)")
+    .select("id, title, value_cents, closed_at, contact_id, tags, contacts(phone_number), elegancia_cobro_ventas(usd_cents)")
     .eq("organization_id", org.orgId)
     .eq("status", "won")
     .limit(5000);
@@ -88,6 +93,9 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
     title: string | null;
     value_cents: number | null;
     closed_at: string;
+    contact_id: string | null;
+    tags: string[] | null;
+    contacts: { phone_number: string | null } | null;
     elegancia_cobro_ventas: { usd_cents: number } | Array<{ usd_cents: number }> | null;
   }>)
     .map((l) => {
@@ -98,6 +106,11 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
         vale_cents: l.value_cents ?? 0,
         cobrado_cents: partes.reduce((a, p) => a + p.usd_cents, 0),
         cerrado_at: l.closed_at,
+        evento: eventoDe(l.tags),
+        pais:
+          todos.find((c) => c.contact_id && c.contact_id === l.contact_id && c.pais)?.pais ??
+          paisDelTelefono(l.contacts?.phone_number)?.nombre ??
+          null,
       };
     })
     // Menos de 5 USD de diferencia es redondeo del cambio de pesos: no es saldo.
@@ -122,7 +135,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
 
   const capturas = tab === "ventas" ? await enlacesDeCapturas(admin, org.orgId, todos.map((c) => c.captura_id ?? "")) : {};
 
-  const base = { rango: sp.rango, desde: sp.desde, hasta: sp.hasta, metodo: sp.metodo, vista: sp.vista };
+  const base = { rango: sp.rango, desde: sp.desde, hasta: sp.hasta, metodo: sp.metodo, vista: sp.vista, evento: filtroVentas.evento ?? undefined, pais: filtroVentas.pais ?? undefined };
   const enlace = (cambios: Partial<Params>) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries({ tab, ...base, ...cambios })) if (v) q.set(k, v);
@@ -139,7 +152,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
         </p>
       </header>
 
-      <FiltroDeFechas rango={rango} tab={tab} vista={tab === "ventas" ? vista : undefined} />
+      <FiltroDeFechas rango={rango} tab={tab} vista={tab === "ventas" ? vista : undefined} filtro={filtroVentas} />
 
       <nav className="flex gap-2" aria-label="Pestañas de Finanzas">
         {(["ventas", "gastos", "resumen"] as Tab[]).map((t) => (
@@ -156,7 +169,7 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
 
       {error && <p className="text-sm text-error">No se pudieron leer los cobros: {error}</p>}
 
-      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} enlace={enlace} capturas={capturas} pendientes={pendientes} vista={vista} historia={todos} retiros={(retiros ?? []) as Retiro[]} comprobantesDeRetiros={comprobantesDeRetiros} />}
+      {tab === "ventas" && <Ventas cobros={enRango} meses={meses} filtro={filtroMetodo} filtroVentas={filtroVentas} enlace={enlace} capturas={capturas} pendientes={pendientes} vista={vista} historia={todos} retiros={(retiros ?? []) as Retiro[]} comprobantesDeRetiros={comprobantesDeRetiros} />}
       {tab === "gastos" && <Gastos orgId={org.orgId} admin={admin} rango={rango} meses={meses} />}
       {tab === "resumen" && (
         <Resumen orgId={org.orgId} admin={admin} supabase={supabase} rango={rango} meses={meses} enRango={enRango} todos={todos} />
@@ -166,7 +179,9 @@ export default async function FinanzasPage({ searchParams }: { searchParams: Pro
 }
 
 // ─── Filtro de fechas ────────────────────────────────────────────────────────
-function FiltroDeFechas({ rango, tab, vista }: { rango: Rango; tab: Tab; vista?: string }) {
+function FiltroDeFechas({ rango, tab, vista, filtro }: { rango: Rango; tab: Tab; vista?: string; filtro: FiltroDeVentas }) {
+  // Cambiar de fechas no quita el tipo de invitación ni el país elegidos.
+  const conservar = Object.entries({ vista, evento: filtro.evento, pais: filtro.pais }).filter((e): e is [string, string] => Boolean(e[1]));
   const atajos: Array<[Atajo, string]> = [
     ["este_mes", "Este mes"],
     ["mes_pasado", "Mes pasado"],
@@ -178,7 +193,7 @@ function FiltroDeFechas({ rango, tab, vista }: { rango: Rango; tab: Tab; vista?:
       {atajos.map(([a, nombre]) => (
         <Link
           key={a}
-          href={`/app/finanzas?tab=${tab}&rango=${a}${vista ? `&vista=${vista}` : ""}`}
+          href={`/app/finanzas?${new URLSearchParams([["tab", tab], ["rango", a], ...conservar]).toString()}`}
           className={`rounded-full px-3 py-1.5 text-sm ${rango.atajo === a ? "bg-surface-elevated font-semibold" : "text-text-muted"}`}
         >
           {nombre}
@@ -186,7 +201,9 @@ function FiltroDeFechas({ rango, tab, vista }: { rango: Rango; tab: Tab; vista?:
       ))}
       <form action="/app/finanzas" className="ml-auto flex flex-wrap items-center gap-2 text-sm">
         <input type="hidden" name="tab" value={tab} />
-        {vista && <input type="hidden" name="vista" value={vista} />}
+        {conservar.map(([k, v]) => (
+          <input key={k} type="hidden" name={k} value={v} />
+        ))}
         <label className="flex items-center gap-1 text-text-muted">
           Desde
           <input type="month" name="desde" defaultValue={rango.desde} className="rounded-lg border border-border bg-surface px-2 py-1" />

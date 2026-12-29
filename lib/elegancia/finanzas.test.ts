@@ -5,10 +5,13 @@ import {
   crecimiento,
   diaLocal,
   diasDelRango,
+  filtrarCobros,
+  leerFiltroDeVentas,
   leerRango,
   limitesUtc,
   mesesDelRango,
   montoOriginal,
+  opcionesDeFiltro,
   porMetodo,
   proyeccionDelAno,
   totales,
@@ -106,5 +109,37 @@ describe("finanzas · indicadores", () => {
 
   it("monto en la moneda en que pagó", () => {
     expect(montoOriginal({ monto_cents: 17200000, moneda: "COP" })).toBe("172.000 COP");
+  });
+});
+
+describe("finanzas · filtro por tipo de invitación y país", () => {
+  const parte = (evento: string, es_adicional = false) => ({ lead_id: "l", usd_cents: 4900, es_adicional, titulo: null, evento });
+  const cs = [
+    cobro({ id: "1", pais: "Colombia", partes: [parte("xv")] }),
+    cobro({ id: "2", pais: "Colombia", partes: [parte("boda")] }),
+    cobro({ id: "3", pais: "Ecuador", partes: [parte("boda")] }),
+    cobro({ id: "4", pais: null, partes: [parte("otro")] }),
+    cobro({ id: "5", pais: "Ecuador", partes: [], estado: "anulado" }),
+  ];
+  const ids = (evento: string | null, pais: string | null) => filtrarCobros(cs.slice(0, 4), { evento, pais }).map((c) => c.id);
+
+  it("cada filtro solo y los dos juntos", () => {
+    expect(ids("boda", null)).toEqual(["2", "3"]);
+    expect(ids(null, "Colombia")).toEqual(["1", "2"]);
+    expect(ids("boda", "Colombia")).toEqual(["2"]);
+    expect(ids(null, "Sin país")).toEqual(["4"]);
+    expect(ids(null, null)).toHaveLength(4);
+  });
+
+  it("los números de los botones suman el total y respetan el otro filtro", () => {
+    const o = opcionesDeFiltro(cs, { evento: null, pais: null });
+    expect(o.tipos.map((t) => [t.tag, t.pagos])).toEqual([["xv", 1], ["boda", 2], ["otro", 1]]);
+    expect(o.paises.map((p) => [p.nombre, p.pagos])).toEqual([["Colombia", 2], ["Ecuador", 1], ["Sin país", 1]]);
+    expect(opcionesDeFiltro(cs, { evento: null, pais: "Ecuador" }).tipos.map((t) => [t.tag, t.pagos])).toEqual([["xv", 0], ["boda", 1]]);
+  });
+
+  it("un tipo inventado en la URL se ignora", () => {
+    expect(leerFiltroDeVentas({ evento: "x", pais: " " })).toEqual({ evento: null, pais: null });
+    expect(leerFiltroDeVentas({ evento: "boda", pais: "Panamá" })).toEqual({ evento: "boda", pais: "Panamá" });
   });
 });

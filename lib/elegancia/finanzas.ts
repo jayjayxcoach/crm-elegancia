@@ -65,6 +65,64 @@ export interface Cobro {
   partes: Array<{ lead_id: string; usd_cents: number; es_adicional: boolean; titulo: string | null; evento: string }>;
 }
 
+// ─── Filtros de Ventas: tipo de invitación y país (28-dic-2026, pedido de Jay) ─
+/** Mismas etiquetas que `EVENTOS_ORDEN`; «otro» = primer año, revelación… y lo que no tenga etiqueta. */
+export const TIPOS_DE_INVITACION: ReadonlyArray<{ tag: string; nombre: string; color: string }> = [
+  { tag: "xv", nombre: "Quinceaños", color: "#e05d8c" },
+  { tag: "boda", nombre: "Bodas", color: "#7d6ee6" },
+  { tag: "bautizo", nombre: "Bautizos", color: "#3d8fdb" },
+  { tag: "primera-comunion", nombre: "Primera comunión", color: "#c99a13" },
+  { tag: "otro", nombre: "Otros eventos", color: "#8e948f" },
+];
+export const SIN_PAIS = "Sin país";
+
+export interface FiltroDeVentas {
+  evento: string | null;
+  pais: string | null;
+}
+
+/** Lee ?evento= y ?pais= de la URL. Un tipo que no existe se ignora. */
+export function leerFiltroDeVentas(p: { evento?: string; pais?: string }): FiltroDeVentas {
+  return {
+    evento: TIPOS_DE_INVITACION.some((t) => t.tag === p.evento) ? p.evento! : null,
+    pais: typeof p.pais === "string" && p.pais.trim() ? p.pais.trim() : null,
+  };
+}
+
+/** El tipo sale de la venta principal del pago (null si el pago todavía no está unido a una venta). */
+export function eventoDelCobro(c: Pick<Cobro, "partes">): string | null {
+  return (c.partes.find((p) => !p.es_adicional) ?? c.partes[0])?.evento ?? null;
+}
+
+/** Los dos filtros se suman: «Bodas» + «Colombia» = bodas de Colombia. Lo que no tiene dato cae en «Otros eventos» / «Sin país». */
+export function pasaElFiltro(v: { evento: string | null; pais: string | null }, f: FiltroDeVentas): boolean {
+  return (!f.evento || (v.evento ?? "otro") === f.evento) && (!f.pais || (v.pais ?? SIN_PAIS) === f.pais);
+}
+
+export function filtrarCobros(cobros: Cobro[], f: FiltroDeVentas): Cobro[] {
+  return cobros.filter((c) => pasaElFiltro({ evento: eventoDelCobro(c), pais: c.pais }, f));
+}
+
+/**
+ * Las opciones de cada filtro con sus pagos, ya aplicado el OTRO filtro (el número del botón es lo
+ * que saldrá al tocarlo). Quinceaños y Bodas salen siempre; el resto, si tiene pagos o está elegido.
+ */
+export function opcionesDeFiltro(cobros: Cobro[], f: FiltroDeVentas) {
+  const validos = cobros.filter((c) => cuenta(c.estado));
+  const porTipo = agruparPor(filtrarCobros(validos, { evento: null, pais: f.pais }), (c) => eventoDelCobro(c) ?? "otro");
+  const delTipo = agruparPor(filtrarCobros(validos, { evento: f.evento, pais: null }), (c) => c.pais ?? SIN_PAIS);
+  const paises = new Set(validos.map((c) => c.pais ?? SIN_PAIS));
+  if (f.pais) paises.add(f.pais);
+  return {
+    tipos: TIPOS_DE_INVITACION.map((t) => ({ ...t, pagos: porTipo.get(t.tag)?.length ?? 0 })).filter(
+      (t) => t.tag === "xv" || t.tag === "boda" || t.pagos > 0 || t.tag === f.evento,
+    ),
+    paises: [...paises]
+      .map((nombre) => ({ nombre, pagos: delTipo.get(nombre)?.length ?? 0 }))
+      .sort((a, b) => b.pagos - a.pagos || a.nombre.localeCompare(b.nombre, "es")),
+  };
+}
+
 // ─── Rango de fechas ─────────────────────────────────────────────────────────
 // Los días se cuentan en hora de Ecuador (UTC−5, sin horario de verano): un pago
 // del 9-dic a las 10 p. m. es del 9-dic aunque en UTC ya sea el 10.

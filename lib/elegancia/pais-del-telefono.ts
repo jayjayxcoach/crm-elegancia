@@ -58,6 +58,19 @@ const AREA_CANADA = new Set(
   ).split(" "),
 );
 
+const ISO_POR_NOMBRE = new Map<string, string>([
+  ...Object.values(PREFIJOS).map((p) => [p.nombre, p.iso] as [string, string]),
+  ["Puerto Rico", "pr"],
+  ["República Dominicana", "do"],
+  ["Canadá", "ca"],
+  ["Estados Unidos", "us"],
+]);
+
+/** Código de la bandera (`/banderas/<iso>.svg`) de un país por su nombre; null si no hay imagen. */
+export function isoDelPais(nombre: string): string | null {
+  return ISO_POR_NOMBRE.get(nombre) ?? null;
+}
+
 export function paisDelTelefono(telefono: string | null | undefined): PaisDelTelefono | null {
   if (!telefono) return null;
   let digitos = telefono.replace(/\D/g, "");

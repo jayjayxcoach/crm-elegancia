@@ -14,18 +14,24 @@ import {
   agruparPor,
   cuenta,
   diaLocal,
+  eventoDelCobro,
   fechaCorta,
+  filtrarCobros,
   mesLocal,
   METODOS,
   montoOriginal,
+  opcionesDeFiltro,
   ORDEN_METODOS,
+  pasaElFiltro,
   totales,
   type Cobro,
+  type FiltroDeVentas,
   type Metodo,
 } from "@/lib/elegancia/finanzas";
+import { isoDelPais } from "@/lib/elegancia/pais-del-telefono";
 import type { Retiro } from "@/lib/elegancia/retiros";
 
-export type ParamsDeFinanzas = { tab?: string; rango?: string; desde?: string; hasta?: string; metodo?: string; vista?: string };
+export type ParamsDeFinanzas = { tab?: string; rango?: string; desde?: string; hasta?: string; metodo?: string; vista?: string; evento?: string; pais?: string };
 
 /** Dentro de Ventas (14-dic, pedido de Jay): «Resumen» (bruto, comisión, neto, por método de cobro y por cobrar) y «Por clienta» (la lista de pagos). */
 export type VistaDeVentas = "resumen" | "clientas" | "retirado";
@@ -52,6 +58,8 @@ export interface VentaPendiente {
   vale_cents: number;
   cobrado_cents: number;
   cerrado_at: string;
+  evento: string | null;
+  pais: string | null;
 }
 
 const HORA = new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", hour: "numeric", minute: "2-digit", hour12: true });
@@ -105,13 +113,58 @@ function Etiqueta({ c }: { c: Cobro }) {
   );
 }
 
+const chip = (activo: boolean) =>
+  `flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-sm ${activo ? "bg-surface-elevated font-semibold" : "border border-border text-text-muted"}`;
+
+/** Tipo de invitación y país (28-dic, pedido de Jay). Se combinan; tocar el elegido lo quita. */
+function FiltrosDeVentas({ cobros, filtro, enlace }: { cobros: Cobro[]; filtro: FiltroDeVentas; enlace: (c: Partial<Params>) => string }) {
+  const { tipos, paises } = opcionesDeFiltro(cobros, filtro);
+  return (
+    <Card className="flex flex-col gap-3 p-3">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por tipo de invitación">
+        <span className="w-full text-xs font-semibold text-text-muted sm:w-20">Invitación</span>
+        <Link href={enlace({ evento: undefined })} aria-current={!filtro.evento ? "true" : undefined} className={chip(!filtro.evento)}>
+          Todas
+        </Link>
+        {tipos.map((t) => {
+          const activo = filtro.evento === t.tag;
+          return (
+            <Link key={t.tag} href={enlace({ evento: activo ? undefined : t.tag })} aria-current={activo ? "true" : undefined} className={chip(activo)}>
+              <span className="h-2 w-2 rounded-full" style={{ background: t.color }} />
+              {t.nombre} <span className="text-xs text-text-subtle">{t.pagos}</span>
+            </Link>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por país">
+        <span className="w-full text-xs font-semibold text-text-muted sm:w-20">País</span>
+        <Link href={enlace({ pais: undefined })} aria-current={!filtro.pais ? "true" : undefined} className={chip(!filtro.pais)}>
+          Todos
+        </Link>
+        {paises.map((p) => {
+          const activo = filtro.pais === p.nombre;
+          const iso = isoDelPais(p.nombre);
+          return (
+            <Link key={p.nombre} href={enlace({ pais: activo ? undefined : p.nombre })} aria-current={activo ? "true" : undefined} className={chip(activo)}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {iso && <img src={`/banderas/${iso}.svg`} alt="" className="h-3 w-4 rounded-[2px] object-cover" />}
+              {p.nombre} <span className="text-xs text-text-subtle">{p.pagos}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
 export function Ventas({
-  cobros,
+  cobros: delRango,
   meses,
   filtro,
+  filtroVentas,
   enlace,
   capturas,
-  pendientes = [],
+  pendientes: todosLosPendientes = [],
   vista = "resumen",
   historia = [],
   retiros = [],
@@ -126,17 +179,23 @@ export function Ventas({
   cobros: Cobro[];
   meses: string[];
   filtro: Metodo | null;
+  /** Tipo de invitación y país: valen para Resumen y Por clienta; Retirado va por cuenta y no se filtra. */
+  filtroVentas: FiltroDeVentas;
   enlace: (c: Partial<Params>) => string;
   /** id del mensaje de la captura → enlace firmado */
   capturas: Record<string, string>;
   pendientes?: VentaPendiente[];
 }) {
+  const cobros = filtrarCobros(delRango, filtroVentas);
+  const pendientes = todosLosPendientes.filter((p) => pasaElFiltro(p, filtroVentas));
   const visibles = (filtro ? cobros.filter((c) => c.metodo === filtro) : cobros)
     .slice()
     .sort((a, b) => b.pagado_at.localeCompare(a.pagado_at));
   const t = totales(visibles);
-  const revisar = cobros.filter((c) => c.estado === "posible_duplicado" || c.estado === "revisar" || c.estado === "por_confirmar");
-  const metodosPresentes = ORDEN_METODOS.filter((m) => cobros.some((c) => c.metodo === m));
+  // Un pago por revisar que aún no está unido a su venta no tiene tipo: se deja ver con cualquier tipo elegido.
+  const porRevisar = delRango.filter((c) => pasaElFiltro({ evento: eventoDelCobro(c) ?? filtroVentas.evento, pais: c.pais }, filtroVentas));
+  const revisar = porRevisar.filter((c) => c.estado === "posible_duplicado" || c.estado === "revisar" || c.estado === "por_confirmar");
+  const metodosPresentes = ORDEN_METODOS.filter((m) => m === filtro || cobros.some((c) => c.metodo === m));
   // La tabla muestra solo lo que suma: lo anulado no aparece y lo dudoso queda arriba, en «Para revisar».
   const porMes = agruparPor(visibles.filter((c) => cuenta(c.estado)), (c) => mesLocal(c.pagado_at));
   const mesesConPagos = [...meses].reverse().filter((m) => (porMes.get(m) ?? []).length > 0);
@@ -168,6 +227,8 @@ export function Ventas({
           </Link>
         ))}
       </nav>
+
+      {vista !== "retirado" && <FiltrosDeVentas cobros={delRango} filtro={filtroVentas} enlace={enlace} />}
 
       {vista === "retirado" && <Retirado cobros={historia} retiros={retiros} comprobantes={comprobantesDeRetiros} />}
 
@@ -344,7 +405,7 @@ export function Ventas({
             <tbody>
               <tr>
                 <td colSpan={3} className="px-3 py-6 text-center text-text-muted">
-                  Sin pagos en estas fechas.
+                  {filtroVentas.evento || filtroVentas.pais ? "Sin pagos con este filtro en estas fechas." : "Sin pagos en estas fechas."}
                 </td>
               </tr>
             </tbody>
